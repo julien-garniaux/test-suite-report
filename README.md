@@ -48,6 +48,13 @@ Extension Chrome (Manifest V3) pour suivre une passe de tests Cypress, classer l
 4. Selectionner ce dossier
 5. Ouvrir le popup de `Test suite report`
 
+Pour utiliser l'extension dans une fenetre de navigation privee:
+
+1. Ouvrir `chrome://extensions`
+2. Cliquer sur `Details` dans la fiche de `Test suite report`
+3. Activer `Autoriser en navigation privee`
+4. Ouvrir une fenetre de navigation privee, puis cliquer sur l'icone de l'extension
+
 ## Utilisation rapide
 
 1. Cliquer sur `Creer une passe`
@@ -63,7 +70,3 @@ Extension Chrome (Manifest V3) pour suivre une passe de tests Cypress, classer l
 Dans le formulaire de creation, un rappel permet de copier:
 
 `find . -name "*.cy.ts"`
-
-## Navigation privee
-
-Si necessaire, activer `Autoriser en navigation privee` dans la fiche de l'extension.
