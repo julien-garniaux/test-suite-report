@@ -50,7 +50,8 @@ const elements = {
 	historyList: document.getElementById("history-list"),
 	historyItemTemplate: document.getElementById("history-item-template"),
 	importPassBtn: document.getElementById("import-pass-btn"),
-	importPassInput: document.getElementById("import-pass-input")
+	importPassInput: document.getElementById("import-pass-input"),
+	exportAllPassesBtn: document.getElementById("export-all-passes-btn")
 };
 
 let state = {
@@ -274,8 +275,8 @@ function formatDateForFilename(isoString) {
 	return date.toISOString().replace(/[:]/g, "-").replace(/\.\d{3}Z$/, "Z");
 }
 
-function downloadPassAsJson(pass) {
-	const payload = {
+function buildPassExportPayload(pass) {
+	return {
 		exportedAt: nowIso(),
 		pass,
 		treeExpandedByPath:
@@ -288,8 +289,10 @@ function downloadPassAsJson(pass) {
 				: {},
 		scrollTop: typeof pass?.scrollTop === "number" && Number.isFinite(pass.scrollTop) ? pass.scrollTop : 0
 	};
+}
 
-	const json = JSON.stringify(payload, null, 2);
+function downloadPassAsJson(pass) {
+	const json = JSON.stringify(buildPassExportPayload(pass), null, 2);
 	const blob = new Blob([json], { type: "application/json" });
 	const objectUrl = URL.createObjectURL(blob);
 	const link = document.createElement("a");
@@ -299,6 +302,124 @@ function downloadPassAsJson(pass) {
 	link.click();
 	link.remove();
 	URL.revokeObjectURL(objectUrl);
+}
+
+const CRC32_TABLE = (() => {
+	const table = new Uint32Array(256);
+	for (let i = 0; i < 256; i += 1) {
+		let crc = i;
+		for (let bit = 0; bit < 8; bit += 1) {
+			crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+		}
+		table[i] = crc >>> 0;
+	}
+	return table;
+})();
+
+function crc32(bytes) {
+	let crc = 0xffffffff;
+	for (let i = 0; i < bytes.length; i += 1) {
+		crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+	}
+	return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipArchive(files) {
+	const encoder = new TextEncoder();
+	const chunks = [];
+	const centralDirectory = [];
+	let offset = 0;
+
+	const now = new Date();
+	const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+	const dosDate = ((Math.max(now.getFullYear(), 1980) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+
+	files.forEach((file) => {
+		const nameBytes = encoder.encode(file.name);
+		const contentBytes = encoder.encode(file.content);
+		const crc = crc32(contentBytes);
+
+		const header = new DataView(new ArrayBuffer(30));
+		header.setUint32(0, 0x04034b50, true);
+		header.setUint16(4, 20, true);
+		header.setUint16(6, 0x0800, true);
+		header.setUint16(8, 0, true);
+		header.setUint16(10, dosTime, true);
+		header.setUint16(12, dosDate, true);
+		header.setUint32(14, crc, true);
+		header.setUint32(18, contentBytes.length, true);
+		header.setUint32(22, contentBytes.length, true);
+		header.setUint16(26, nameBytes.length, true);
+		header.setUint16(28, 0, true);
+
+		chunks.push(new Uint8Array(header.buffer), nameBytes, contentBytes);
+		centralDirectory.push({ nameBytes, crc, size: contentBytes.length, offset });
+		offset += 30 + nameBytes.length + contentBytes.length;
+	});
+
+	const centralChunks = [];
+	let centralSize = 0;
+	centralDirectory.forEach((entry) => {
+		const record = new DataView(new ArrayBuffer(46));
+		record.setUint32(0, 0x02014b50, true);
+		record.setUint16(4, 20, true);
+		record.setUint16(6, 20, true);
+		record.setUint16(8, 0x0800, true);
+		record.setUint16(10, 0, true);
+		record.setUint16(12, dosTime, true);
+		record.setUint16(14, dosDate, true);
+		record.setUint32(16, entry.crc, true);
+		record.setUint32(20, entry.size, true);
+		record.setUint32(24, entry.size, true);
+		record.setUint16(28, entry.nameBytes.length, true);
+		record.setUint32(42, entry.offset, true);
+		centralChunks.push(new Uint8Array(record.buffer), entry.nameBytes);
+		centralSize += 46 + entry.nameBytes.length;
+	});
+
+	const end = new DataView(new ArrayBuffer(22));
+	end.setUint32(0, 0x06054b50, true);
+	end.setUint16(8, centralDirectory.length, true);
+	end.setUint16(10, centralDirectory.length, true);
+	end.setUint32(12, centralSize, true);
+	end.setUint32(16, offset, true);
+
+	return new Blob([...chunks, ...centralChunks, new Uint8Array(end.buffer)], { type: "application/zip" });
+}
+
+function downloadAllPassesAsZip() {
+	if (!state.passes.length) {
+		setActiveFeedback("Aucune passe à exporter.");
+		return;
+	}
+
+	const usedNames = new Set();
+	const files = state.passes.map((pass) => {
+		const baseName = `test-suite-report-pass-${formatDateForFilename(pass.createdAt)}`;
+		let fileName = `${baseName}.json`;
+		let suffix = 2;
+		while (usedNames.has(fileName)) {
+			fileName = `${baseName}-${suffix}.json`;
+			suffix += 1;
+		}
+		usedNames.add(fileName);
+
+		return {
+			name: fileName,
+			content: JSON.stringify(buildPassExportPayload(pass), null, 2)
+		};
+	});
+
+	const blob = buildZipArchive(files);
+	const objectUrl = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = objectUrl;
+	link.download = `test-suite-report-passes-${formatDateForFilename(nowIso())}.zip`;
+	document.body.appendChild(link);
+	link.click();
+	link.remove();
+	URL.revokeObjectURL(objectUrl);
+	setActiveFeedback(`Export ZIP téléchargé (${files.length} passe(s)).`);
 }
 
 async function readFileAsText(file) {
@@ -1965,6 +2086,11 @@ async function initialize() {
 		event.preventDefault();
 		event.stopPropagation();
 		elements.importPassInput.click();
+	});
+	elements.exportAllPassesBtn.addEventListener("click", (event) => {
+		event.preventDefault();
+		event.stopPropagation();
+		downloadAllPassesAsZip();
 	});
 	elements.importPassInput.addEventListener("change", () => {
 		const [file] = elements.importPassInput.files || [];

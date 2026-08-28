@@ -83,6 +83,13 @@ body {
 	margin-top: 10px;
 }
 
+.history-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-left: auto;
+}
+
 .history-import-btn {
 	padding: 4px 10px;
 	font-size: 0.82rem;
