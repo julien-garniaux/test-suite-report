@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="fr">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Test suite report</title>
+		<link rel="stylesheet" href="popup.css" />
+	</head>
+	<body>
+		<main class="app">
+			<header class="app-header">
+				<h1>Test suite report</h1>
+				<p>Suivi des tests pour une passe globale</p>
+			</header>
+
+			<section id="new-pass-launcher" class="panel">
+				<div class="panel-actions panel-actions-inline">
+					<button id="show-new-pass-btn" type="button">Creer une passe</button>
+				</div>
+			</section>
+
+			<section id="new-pass-panel" class="panel hidden">
+				<h2>Nouvelle passe</h2>
+				<label for="tests-input">Liste des fichiers de test (1 ligne par fichier)</label>
+				<textarea
+					id="tests-input"
+					placeholder="cypress/e2e/login.cy.ts&#10;cypress/e2e/panier.cy.ts"
+					rows="5"
+				></textarea>
+				<div class="command-help">
+					<span class="command-help-label">Récupérer la liste depuis le répertoire racine des tests : </span>
+					<code id="tests-find-command" class="command-help-code">find . -name "*.cy.ts"</code>
+					<button id="copy-tests-find-command-btn" type="button" class="btn-secondary">
+						Copier
+					</button>
+					<span id="tests-find-command-feedback" class="feedback"></span>
+				</div>
+				<div class="panel-actions">
+					<button id="create-pass-btn" type="button">Creer la passe</button>
+					<button id="cancel-new-pass-btn" type="button" class="btn-secondary">Annuler</button>
+					<span id="create-feedback" class="feedback"></span>
+				</div>
+			</section>
+
+			<details class="panel history-panel">
+				<summary>
+					<span>Historique des passes</span>
+					<button id="import-pass-btn" type="button" class="btn-secondary history-import-btn">
+						Importer
+					</button>
+				</summary>
+				<input
+					id="import-pass-input"
+					type="file"
+					accept="application/json,.json"
+					class="hidden"
+				/>
+				<div id="history-list" class="history-list"></div>
+			</details>
+
+			<section class="panel">
+				<div id="active-pass-title-row" class="panel-title-row">
+					<div class="active-title-group">
+						<h2>Passe active</h2>
+					</div>
+					<span id="active-pass-date" class="meta active-pass-date-center"></span>
+					<button id="copy-failed-tests-btn" type="button" class="btn-secondary">
+						Copier la liste des tests en echec
+					</button>
+				</div>
+				<div class="active-context-row">
+					<div class="active-context-field">
+						<label for="active-pass-branch-input">Branche</label>
+						<input
+							id="active-pass-branch-input"
+							type="text"
+							placeholder="feature/mon-ticket"
+							autocomplete="off"
+						/>
+					</div>
+					<div class="active-context-field">
+						<label for="active-pass-environment-select">Environnement</label>
+						<select id="active-pass-environment-select">
+							<option value="" selected></option>
+							<option value="local dev">local dev</option>
+							<option value="dev container">dev container</option>
+							<option value="local prod">local prod</option>
+						</select>
+					</div>
+				</div>
+				<div id="active-pass-summary" class="active-pass-summary-row"></div>
+				<div class="active-expand-actions">
+				<button
+					id="expand-all-btn"
+					type="button"
+					class="btn-secondary tree-toggle-btn"
+					title="Tout développer"
+					aria-label="Tout développer"
+				>
+					+
+				</button>
+				<button
+					id="collapse-all-btn"
+					type="button"
+					class="btn-secondary tree-toggle-btn"
+					title="Tout réduire"
+					aria-label="Tout réduire"
+				>
+					−
+				</button>
+				<button
+					id="expand-failed-btn"
+					type="button"
+					class="btn-secondary tree-toggle-btn"
+					title="Développer uniquement les tests en échec"
+					aria-label="Développer uniquement les tests en échec"
+				>
+					!
+				</button>
+			</div>
+				<div id="active-copy-feedback" class="feedback active-feedback"></div>
+				<div id="empty-active" class="empty-state">
+					Aucune passe active. Cree une nouvelle passe pour commencer.
+				</div>
+				<div id="active-pass-container" class="hidden">
+					<div id="tests-tree" class="tests-tree"></div>
+				</div>
+			</section>
+
+		</main>
+
+		<div id="active-pass-sticky-banner" class="active-pass-sticky-banner hidden" aria-hidden="true">
+			<div class="active-pass-sticky-content">
+				<span id="active-pass-sticky-main" class="history-summary-title-main active-pass-sticky-main">
+					<span id="active-pass-sticky-branch"></span>
+					<span id="active-pass-sticky-environment" class="active-pass-sticky-environment"></span>
+				</span>
+				<div id="active-pass-sticky-summary" class="active-pass-summary-row active-pass-sticky-summary"></div>
+			</div>
+		</div>
+
+		<template id="history-item-template">
+			<details class="history-item">
+				<summary></summary>
+				<div class="history-table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>Nom du test</th>
+								<th>Statut</th>
+								<th>Date</th>
+							</tr>
+						</thead>
+						<tbody></tbody>
+					</table>
+				</div>
+			</details>
+		</template>
+
+		<script src="popup.js"></script>
+	</body>
+</html>
