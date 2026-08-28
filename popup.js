@@ -1,6 +1,8 @@
 const STORAGE_KEY = "assistantCypressDataV1";
 const TEST_FILES_FIND_COMMAND = 'find . -name "*.cy.ts"';
 const ENVIRONMENT_OPTIONS = ["local dev", "dev container", "local prod"];
+const HEADLESS_SCRIPT_FILE_NAME = "run-pass.js";
+const HEADLESS_RESULT_FILE_NAME = "pass-result.json";
 
 const STATUS_OPTIONS = ["ignore", "succes", "echec"];
 const STATUS_LABELS = {
@@ -23,6 +25,12 @@ const elements = {
 	newPassLauncher: document.getElementById("new-pass-launcher"),
 	showNewPassBtn: document.getElementById("show-new-pass-btn"),
 	newPassPanel: document.getElementById("new-pass-panel"),
+	modeManualBtn: document.getElementById("mode-manual-btn"),
+	modeScriptBtn: document.getElementById("mode-script-btn"),
+	headlessScriptOptions: document.getElementById("headless-script-options"),
+	scriptUrlSelect: document.getElementById("script-url-select"),
+	scriptApiUrlSelect: document.getElementById("script-api-url-select"),
+	generateScriptBtn: document.getElementById("generate-script-btn"),
 	cancelNewPassBtn: document.getElementById("cancel-new-pass-btn"),
 	testsInput: document.getElementById("tests-input"),
 	copyTestsFindCommandBtn: document.getElementById("copy-tests-find-command-btn"),
@@ -66,6 +74,18 @@ let scrollSaveTimer = null;
 let isRestoringScroll = false;
 let suppressTogglePersist = false;
 
+function setNewPassMode(mode) {
+	const isScript = mode === "script";
+	elements.modeManualBtn.classList.toggle("is-active", !isScript);
+	elements.modeScriptBtn.classList.toggle("is-active", isScript);
+	elements.modeManualBtn.setAttribute("aria-pressed", String(!isScript));
+	elements.modeScriptBtn.setAttribute("aria-pressed", String(isScript));
+	elements.headlessScriptOptions.classList.toggle("hidden", !isScript);
+	elements.createPassBtn.classList.toggle("hidden", isScript);
+	elements.generateScriptBtn.classList.toggle("hidden", !isScript);
+	elements.createFeedback.textContent = "";
+}
+
 function toggleNewPassPanel(isVisible) {
 	if (isVisible) {
 		elements.newPassLauncher.classList.add("hidden");
@@ -76,6 +96,7 @@ function toggleNewPassPanel(isVisible) {
 
 	elements.newPassPanel.classList.add("hidden");
 	elements.newPassLauncher.classList.remove("hidden");
+	setNewPassMode("manual");
 	elements.createFeedback.textContent = "";
 }
 
@@ -611,6 +632,164 @@ function cancelNewPassCreation() {
 async function copyTestsFindCommand() {
 	await copyTextToClipboard(TEST_FILES_FIND_COMMAND);
 	elements.testsFindCommandFeedback.textContent = "Commande copiee.";
+}
+
+function toSpecPath(filePath) {
+	const normalized = String(filePath || "").replace(/\\/g, "/").trim().replace(/^\.\//, "");
+	if (!normalized || normalized.startsWith("src/")) {
+		return normalized;
+	}
+
+	return `src/e2e/${normalized}`;
+}
+
+function buildHeadlessRunScript(filePaths, appUrl, apiUrl) {
+	const specsLiteral = filePaths.map((filePath) => `\t${JSON.stringify(filePath)}`).join(",\n");
+
+	return `// Script genere par l'extension "Test suite report".
+// Usage : place ce fichier a la racine du projet (apps/client-e2e) puis lance "node ${HEADLESS_SCRIPT_FILE_NAME}".
+// BASE_URL et ENV_OVERRIDES sont figes a la generation du script :
+//   - BASE_URL est transmis comme baseUrl (et via CYPRESS_baseUrl / CYPRESS_BASE_URL
+//     pour contrer le preset Nx qui recalcule baseUrl depuis le nom du projet).
+//   - ENV_OVERRIDES est transmis via l'option "env" de cypress.run(), prioritaire sur cypress.env.json.
+// Prerequis : cypress installe dans le projet (devDependency).
+// Resultat : ${HEADLESS_RESULT_FILE_NAME}, importable dans l'extension via le bouton "Importer".
+
+const cypress = require("cypress");
+const fs = require("fs");
+const path = require("path");
+const { execSync } = require("child_process");
+
+const SPECS = [
+${specsLiteral}
+];
+
+const BASE_URL = ${JSON.stringify(appUrl)};
+const ENV_OVERRIDES = {
+	url: ${JSON.stringify(appUrl)},
+	apiUrl: ${JSON.stringify(apiUrl)}
+};
+
+function getCurrentBranch() {
+	try {
+		return execSync("git rev-parse --abbrev-ref HEAD", { encoding: "utf8" }).trim();
+	} catch (error) {
+		console.warn("Impossible de recuperer la branche git:", error.message);
+		return "";
+	}
+}
+
+async function main() {
+	const branch = getCurrentBranch();
+
+	console.log("Lancement de " + SPECS.length + " spec(s) en headless...");
+	console.log("baseUrl: " + BASE_URL);
+	console.log("env forcees: url=" + ENV_OVERRIDES.url + ", apiUrl=" + ENV_OVERRIDES.apiUrl);
+
+	// CYPRESS_baseUrl : variable standard lue par Cypress (prioritaire sur le configFile).
+	// CYPRESS_BASE_URL : convention lue par le preset Nx (nxE2EPreset) qui, sinon,
+	// recalcule baseUrl (ex: http://localhost:5000) et ecrase la valeur passee a cypress.run().
+	process.env.CYPRESS_baseUrl = BASE_URL;
+	process.env.CYPRESS_BASE_URL = BASE_URL;
+
+	// La doc du module API attend un objet de config PLAT (config: { baseUrl }).
+	// L'option env est prioritaire sur cypress.env.json.
+	const results = await cypress.run({
+		headless: true,
+		spec: SPECS.join(","),
+		config: { baseUrl: BASE_URL },
+		env: ENV_OVERRIDES
+	});
+
+	if (results.status === "failed") {
+		console.error("Cypress n'a pas pu s'executer:", results.message);
+		process.exit(1);
+	}
+
+	const resolvedBaseUrl = results.config && results.config.baseUrl;
+	console.log("baseUrl resolu par Cypress: " + (resolvedBaseUrl || "(inconnu)"));
+	if (resolvedBaseUrl && resolvedBaseUrl !== BASE_URL) {
+		console.warn(
+			"ATTENTION: Cypress a resolu " + resolvedBaseUrl + " au lieu de " + BASE_URL + ". " +
+			"Le cypress.config du projet ecrase probablement baseUrl (setupNodeEvents ?)."
+		);
+	}
+
+	const now = new Date().toISOString();
+	const tests = results.runs.map((run) => {
+		const failedTests = run.tests.filter((t) => t.state === "failed");
+		const pendingCount = run.tests.filter((t) => t.state === "pending").length;
+		const hasFailure = failedTests.length > 0 || run.stats.failures > 0;
+		const onlyPending = run.tests.length > 0 && pendingCount === run.tests.length;
+
+		let status = "succes";
+		if (hasFailure) {
+			status = "echec";
+		} else if (onlyPending) {
+			status = "ignore";
+		}
+
+		const comments = [];
+		failedTests.forEach((t) => {
+			comments.push(t.title.join(" > "));
+		});
+		if (pendingCount > 0 && !hasFailure) {
+			comments.push(pendingCount + " test(s) en attente");
+		}
+
+		return {
+			filePath: String(run.spec.relative || "").replace(/\\\\/g, "/"),
+			testName: run.spec.name,
+			status,
+			statusUpdatedAt: now,
+			resultComment: comments.join(" | "),
+			resultImages: []
+		};
+	});
+
+	const payload = {
+		pass: {
+			branch,
+			tests
+		}
+	};
+
+	const outputPath = path.resolve("${HEADLESS_RESULT_FILE_NAME}");
+	fs.writeFileSync(outputPath, JSON.stringify(payload, null, 2));
+	console.log("Termine. Importe ce fichier dans l'extension : " + outputPath);
+}
+
+main().catch((error) => {
+	console.error(error);
+	process.exit(1);
+});
+`;
+}
+
+function downloadHeadlessRunScript() {
+	const filePaths = parseFilesInput(elements.testsInput.value || "").map((test) => toSpecPath(test.filePath));
+
+	if (!filePaths.length) {
+		elements.createFeedback.textContent = "Ajoute au moins un fichier de test.";
+		return;
+	}
+
+	const appUrl = elements.scriptUrlSelect.value;
+	const apiUrl = elements.scriptApiUrlSelect.value;
+	const script = buildHeadlessRunScript(filePaths, appUrl, apiUrl);
+	const blob = new Blob([script], { type: "text/javascript" });
+	const objectUrl = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = objectUrl;
+	link.download = HEADLESS_SCRIPT_FILE_NAME;
+	document.body.appendChild(link);
+	link.click();
+	link.remove();
+	URL.revokeObjectURL(objectUrl);
+
+	elements.createFeedback.textContent =
+		`Script ${HEADLESS_SCRIPT_FILE_NAME} telecharge (${filePaths.length} spec(s)). ` +
+		`Place-le a la racine du projet puis lance "node ${HEADLESS_SCRIPT_FILE_NAME}".`;
 }
 
 function setActiveFeedback(message) {
@@ -2049,6 +2228,13 @@ async function initialize() {
 	});
 	elements.cancelNewPassBtn.addEventListener("click", cancelNewPassCreation);
 	elements.createPassBtn.addEventListener("click", createPass);
+	elements.modeManualBtn.addEventListener("click", () => {
+		setNewPassMode("manual");
+	});
+	elements.modeScriptBtn.addEventListener("click", () => {
+		setNewPassMode("script");
+	});
+	elements.generateScriptBtn.addEventListener("click", downloadHeadlessRunScript);
 	elements.copyTestsFindCommandBtn.addEventListener("click", () => {
 		copyTestsFindCommand().catch((error) => {
 			console.error(error);

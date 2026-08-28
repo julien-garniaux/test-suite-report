@@ -21,25 +21,58 @@
 
 			<section id="new-pass-panel" class="panel hidden">
 				<h2>Nouvelle passe</h2>
-				<label for="tests-input">Liste des fichiers de test (1 ligne par fichier)</label>
-				<textarea
-					id="tests-input"
-					placeholder="cypress/e2e/login.cy.ts&#10;cypress/e2e/panier.cy.ts"
-					rows="5"
-				></textarea>
-				<div class="command-help">
-					<span class="command-help-label">Récupérer la liste depuis le répertoire racine des tests : </span>
-					<code id="tests-find-command" class="command-help-code">find . -name "*.cy.ts"</code>
-					<button id="copy-tests-find-command-btn" type="button" class="btn-secondary">
-						Copier
-					</button>
-					<span id="tests-find-command-feedback" class="feedback"></span>
+			<div class="mode-toggle" role="group" aria-label="Mode de création de passe">
+				<button id="mode-manual-btn" type="button" class="btn-secondary mode-toggle-btn is-active" aria-pressed="true">
+					Création manuelle
+				</button>
+				<button id="mode-script-btn" type="button" class="btn-secondary mode-toggle-btn" aria-pressed="false">
+					Script headless
+				</button>
+			</div>
+			<label for="tests-input">Liste des fichiers de test (1 ligne par fichier)</label>
+			<textarea
+				id="tests-input"
+				placeholder="cypress/e2e/login.cy.ts&#10;cypress/e2e/panier.cy.ts"
+				rows="5"
+			></textarea>
+			<div class="command-help">
+				<span class="command-help-label">Récupérer la liste depuis le répertoire racine des tests : </span>
+				<code id="tests-find-command" class="command-help-code">find . -name "*.cy.ts"</code>
+				<button id="copy-tests-find-command-btn" type="button" class="btn-secondary">
+					Copier
+				</button>
+				<span id="tests-find-command-feedback" class="feedback"></span>
+			</div>
+			<div id="headless-script-options" class="headless-script-options hidden">
+				<div class="headless-script-urls">
+					<div class="active-context-field">
+						<label for="script-url-select">url (baseUrl de l'app)</label>
+						<select id="script-url-select">
+							<option value="http://localhost:5000" selected>localhost:5000</option>
+							<option value="http://localhost:4209">localhost:4209</option>
+						</select>
+					</div>
+					<div class="active-context-field">
+						<label for="script-api-url-select">apiUrl</label>
+						<select id="script-api-url-select">
+							<option value="https://alpha.teepee.fr/source/api" selected>alpha.teepee.fr/source/api</option>
+							<option value="http://localhost:59275/source/api">localhost:59275/source/api</option>
+						</select>
+					</div>
 				</div>
-				<div class="panel-actions">
-					<button id="create-pass-btn" type="button">Creer la passe</button>
-					<button id="cancel-new-pass-btn" type="button" class="btn-secondary">Annuler</button>
-					<span id="create-feedback" class="feedback"></span>
-				</div>
+				<p class="headless-script-hint">
+					Génère un script <code>run-pass.js</code> à placer à la racine du projet. Lance-le avec
+					<code>node run-pass.js</code> : il exécute Cypress en headless avec ces env forcées,
+					puis produit un fichier <code>pass-result.json</code> importable ici via le bouton
+					"Importer" de l'historique.
+				</p>
+			</div>
+			<div class="panel-actions">
+				<button id="create-pass-btn" type="button">Creer la passe</button>
+				<button id="generate-script-btn" type="button" class="hidden">Generer le script</button>
+				<button id="cancel-new-pass-btn" type="button" class="btn-secondary">Annuler</button>
+				<span id="create-feedback" class="feedback"></span>
+			</div>
 			</section>
 
 			<details class="panel history-panel">
